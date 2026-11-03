@@ -1,5 +1,11 @@
 # SE-FG changelog
 
+## 1.6.0 — 2026-11-03
+
+- Expose versioned device-free readiness and generation counters for DX11 compute interpolation and Vulkan warp.
+- Route DX11 generated output and extra presentation through Anomaly Reflex when available.
+- Read the active desktop output refresh rate for windowed DX11 instead of preferring the nominal swapchain mode.
+
 ## 1.5.2 — 2026-10-23
 
 - Retry Vulkan status discovery when the native module has not loaded yet instead of permanently latching it missing.

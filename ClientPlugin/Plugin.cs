@@ -11,8 +11,8 @@ using VRage.Utils;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SpaceEngineersFrameGen.Dx11")]
 
 #if !LOCAL_BUILD
-[assembly: AssemblyVersion("1.5.2.0")]
-[assembly: AssemblyFileVersion("1.5.2.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 #endif
 
 namespace ClientPlugin;

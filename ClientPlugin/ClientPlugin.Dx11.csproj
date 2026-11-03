@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>1.5.2</Version>
-    <AssemblyVersion>1.5.2.0</AssemblyVersion>
-    <FileVersion>1.5.2.0</FileVersion>
+    <Version>1.6.0</Version>
+    <AssemblyVersion>1.6.0.0</AssemblyVersion>
+    <FileVersion>1.6.0.0</FileVersion>
     <TargetFrameworks Condition="'$(MSBuildRuntimeType)' == 'Core'">net48;net10.0</TargetFrameworks>
     <TargetFrameworks Condition="'$(MSBuildRuntimeType)' != 'Core'">net48</TargetFrameworks>
     <OutputType>Library</OutputType>
@@ -22,6 +22,7 @@
     <ProjectReference Include="ClientPlugin.csproj" AdditionalProperties="SkipDx11Satellite=true;RunPostBuildEvent=Never" />
     <Compile Include="FrameGen\Dx11Entry.cs" />
     <Compile Include="FrameGen\AnomalyHook.cs" />
+    <Compile Include="FrameGen\ReflexHook.cs" />
     <Compile Include="FrameGen\FrameGenD3d.cs" />
     <Compile Include="FrameGen\FrameGenHost.cs" />
     <Compile Include="FrameGen\FrameGenRuntime.cs" />

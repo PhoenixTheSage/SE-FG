@@ -64,4 +64,11 @@ public static class Dx11Entry
     }
 
     public static string OverlayText() => FrameGenRuntime.GetOverlayText();
+
+    public static object[] IntegrationSnapshot() => new object[]
+    {
+        1, "SE-FG custom compute interpolation", "DirectX11", Config.Current.Enabled,
+        !failed && FrameGenHost.IsReady, (long)FrameGenRuntime.GenerateCount,
+        FrameGenRuntime.LastGenerateFailed
+    };
 }

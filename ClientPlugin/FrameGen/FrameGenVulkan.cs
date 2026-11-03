@@ -111,7 +111,7 @@ internal static class FrameGenVulkan
         return sb.ToString();
     }
 
-    static bool TryRead(out Status status)
+    internal static bool TryRead(out Status status)
     {
         status = default;
         if (!TryResolve())

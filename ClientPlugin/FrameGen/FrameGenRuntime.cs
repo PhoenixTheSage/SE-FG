@@ -484,6 +484,7 @@ public static class FrameGenRuntime
         var context = rc.DeviceContext;
         try
         {
+            using var reflexOutput = ReflexHook.BeginReflexGeneratedOutput();
             if (!FrameGenD3d.BlitGeneratedFrame(device, context, dest))
             {
                 LastGenerateFailed = true;
@@ -554,7 +555,7 @@ public static class FrameGenRuntime
         var swap = MyRender11.m_swapchain;
         if (swap == null)
             return false;
-        swap.Present(0, PresentFlags.None);
+        ReflexHook.PresentWithReflex(() => swap.Present(0, PresentFlags.None));
         NoteExtraPresent();
         return true;
     }
@@ -596,9 +597,16 @@ public static class FrameGenRuntime
             var swap = MyRender11.m_swapchain;
             if (swap != null)
             {
-                hz = RationalHz(swap.Description.ModeDescription.RefreshRate);
-                if (hz < 30)
-                    hz = RefreshFromOutput(swap);
+                var description = swap.Description;
+                // A windowed swapchain's nominal fullscreen mode can retain
+                // 60 Hz while its actual desktop output runs at 240 Hz.
+                if (description.IsWindowed)
+                {
+                    using (var output = swap.ContainingOutput)
+                        hz = RefreshFromDesktop(output?.Description.DeviceName);
+                }
+                else hz = RationalHz(description.ModeDescription.RefreshRate);
+                if (hz < 30) hz = RefreshFromOutput(swap);
             }
         }
         catch
@@ -657,12 +665,12 @@ public static class FrameGenRuntime
     [DllImport("user32.dll")]
     private static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DeviceMode devMode);
 
-    private static int RefreshFromDesktop()
+    private static int RefreshFromDesktop(string deviceName = null)
     {
         try
         {
             var mode = new DeviceMode { Size = (short)Marshal.SizeOf<DeviceMode>() };
-            if (!EnumDisplaySettings(null, -1, ref mode))
+            if (!EnumDisplaySettings(deviceName, -1, ref mode))
                 return 0;
             return mode.DisplayFrequency is >= 30 and <= 500 ? mode.DisplayFrequency : 0;
         }
