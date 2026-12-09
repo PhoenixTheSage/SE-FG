@@ -1,5 +1,9 @@
 # SE-FG changelog
 
+## 1.6.1 — 2026-12-09
+
+- Declare Anomaly owned-product demand (velocity, depth, Hi-Z, history, reactive mask) while enabled and release it on disposal, so Anomaly can skip producers nobody needs; older Anomaly hosts keep their existing behavior.
+
 ## 1.6.0 — 2026-11-03
 
 - Expose versioned device-free readiness and generation counters for DX11 compute interpolation and Vulkan warp.
