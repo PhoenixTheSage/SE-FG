@@ -75,24 +75,15 @@ if /i "%EDITION%"=="Interim" (
 if not exist "!PLUGIN_DIR!" mkdir "!PLUGIN_DIR!"
 
 :copy
-REM Deploy the companion built for the same runtime as the shared plugin.
+REM DX11 code is part of the plugin DLL. Remove a companion left by an older build.
 set "SATELLITE=%NAME:.dll=.Dx11.dll%"
-if not exist "%SOURCE%\%SATELLITE%" (
-    echo error : DX11 companion not found: %SOURCE%\%SATELLITE%. Build ClientPlugin before deploying.
-    exit /b 1
-)
+if exist "!PLUGIN_DIR!\%SATELLITE%" del /q "!PLUGIN_DIR!\%SATELLITE%"
 echo Copying "%SRCFILE%" to "!PLUGIN_DIR!\"
 copy /y "%SRCFILE%" "!PLUGIN_DIR!\"
 if !ERRORLEVEL! NEQ 0 (
     echo error : Could not copy "%NAME%", make sure the game does not run and try again.
     exit /b 1
 )
-copy /y "%SOURCE%\%SATELLITE%" "!PLUGIN_DIR!\" >nul
-if !ERRORLEVEL! NEQ 0 (
-    echo error : Could not copy "%SATELLITE%", close the game and try again.
-    exit /b 1
-)
-
 if not "%ASSETS%"=="" if exist "%ASSETS%\*.dll" (
     echo Copying native DLLs from "%ASSETS%" to "!PLUGIN_DIR!\"
     copy /y "%ASSETS%\*.dll" "!PLUGIN_DIR!\" >nul

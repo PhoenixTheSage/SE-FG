@@ -1,6 +1,6 @@
 # Space Engineers FrameGen
 
-Pulsar client plugin that adds **open-source frame generation** to Space Engineers 1. On DX11 the warp and extra Present stay in `SpaceEngineersFrameGen.Dx11.dll`. On Vulkan the renderer runs that same warp and presents it immediately. It is not an upscaler. PluginHub compiles C# only — there is no custom native library in this plugin.
+Pulsar client plugin that adds **open-source frame generation** to Space Engineers 1. On DX11 the plugin's own DXGI code runs the warp and extra Present. On Vulkan the renderer runs that same warp and presents it immediately. It is not an upscaler. PluginHub compiles C# only — there is no custom native library in this plugin.
 
 Official AMD FSR 3 Frame Generation (optical flow + frame-interpolation swapchain) targets DX12 and Vulkan. This plugin runs an SM 5.0 bidirectional-warp interpolator through **SharpDX** on the game's D3D11 device (same pattern as SE-DLSS helper shaders and NGX: C# talks to D3D11; DXBC is baked in the plugin). Then it issues an extra DXGI Present of the interpolated color.
 
@@ -44,9 +44,10 @@ Optional [Rich HUD Master](https://steamcommunity.com/workshop/filedetails/?id=1
 
 Debug with Pulsar `Legacy.exe` / `Interim.exe` and `-sources`.
 
-Building the shared project also builds and deploys the matching DX11 companion
-for each Windows runtime. Source loading binds it to the live Pulsar settings
-assembly. See [initialization regressions](Tests/SATELLITE-INITIALIZATION.md).
+The plugin is one assembly on both renderers, as Pulsar compiles it. Its DX11
+code is reached by reflection only after the renderer commits DX11, and the
+assembly declares `[assembly: SEVulkan.DualRenderer]` so SE-Vulkan accepts it.
+See [initialization regressions](Tests/SATELLITE-INITIALIZATION.md).
 
 ## License
 

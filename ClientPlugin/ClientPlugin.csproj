@@ -253,22 +253,6 @@
       <HintPath>$(Bin64Dir)VRage.Render.dll</HintPath>
       <Private>False</Private>
     </Reference>
-    <Compile Remove="FrameGen\Dx11Entry.cs" />
-    <Compile Remove="FrameGen\AnomalyHook.cs" />
-    <Compile Remove="FrameGen\ReflexHook.cs" />
-    <Compile Remove="FrameGen\FrameGenD3d.cs" />
-    <Compile Remove="FrameGen\FrameGenHost.cs" />
-    <Compile Remove="FrameGen\FrameGenRuntime.cs" />
-    <Compile Remove="FrameGen\GpuSupport.cs" />
-    <Compile Remove="FrameGen\D3dStateScope.cs" />
-    <Compile Remove="FrameGen\CameraHistory.cs" />
-    <Compile Remove="FrameGen\FrameInsertionState.cs" />
-    <Compile Remove="FrameGen\FrameGenStatus.cs" />
-    <Compile Remove="FrameGen\ShaderBytecode.cs" />
-    <Compile Remove="FrameGen\VelocityAcceptance.cs" />
-    <Compile Remove="FrameGen\PostPpHudSpace.cs" />
-    <Compile Remove="FrameGen\RenderTraceBind.cs" />
-    <Compile Remove="Patches\**\*.cs" />
     <Compile Remove="Tools\GameAssembliesToPublicize.cs" />
     <Reference Include="VRage.Scripting, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null">
       <HintPath>$(Bin64Dir)VRage.Scripting.dll</HintPath>
@@ -293,7 +277,6 @@
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
   </ItemGroup>
 
-
   <Target Name="VerifyProps" BeforeTargets="BeforeBuild">
     <Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))"
           Command="call &quot;$(RepoRoot)verify_props.bat&quot; &quot;$(Bin64)&quot;" />
@@ -310,5 +293,17 @@
     <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
           Command="sh &quot;$(MSBuildProjectDirectory)/Deploy.sh&quot; &quot;$(AssemblyName).dll&quot; &quot;$(DeploySourceDir)&quot; &quot;$(TargetFramework)&quot;" />
   </Target>
+  <!-- DX11 code lives in this assembly behind AnomalyRenderer.AllowDx11Device; Vulkan never runs it. -->
+  <ItemGroup>
+    <Reference Include="VRage.Render11"><HintPath>$(Bin64Dir)VRage.Render11.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="SharpDX"><HintPath>$(Bin64Dir)SharpDX.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="SharpDX.Direct3D11"><HintPath>$(Bin64Dir)SharpDX.Direct3D11.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="SharpDX.DXGI"><HintPath>$(Bin64Dir)SharpDX.DXGI.dll</HintPath><Private>False</Private></Reference>
+    <Publicize Include="VRage.Render11" />
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>

@@ -8,8 +8,6 @@ using Sandbox.Graphics.GUI;
 using VRage.Plugins;
 using VRage.Utils;
 
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("SpaceEngineersFrameGen.Dx11")]
-
 #if !LOCAL_BUILD
 [assembly: AssemblyVersion("1.6.0.0")]
 [assembly: AssemblyFileVersion("1.6.0.0")]
@@ -62,7 +60,6 @@ public sealed class Plugin : IPlugin
         ConfigStorage.FlushPending(true);
         AnomalyTerminalHook.Reset();
         HudOverlayBind.Reset();
-        SatelliteAssembly.Reset();
         settingsGenerator = null;
         if (ReferenceEquals(Instance, this))
             Instance = null;

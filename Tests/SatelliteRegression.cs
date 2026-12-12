@@ -5,6 +5,8 @@ using System.Reflection;
 using Mono.Cecil;
 
 // Exercises actual built plugins without starting the game or creating a GPU device.
+// Each plugin is one assembly: its DX11 code is inside, reached only by reflection
+// after the renderer route says DX11. Pending and Vulkan routes must not touch it.
 internal static class SatelliteRegression
 {
     static int Main(string[] args)
@@ -24,31 +26,25 @@ internal static class SatelliteRegression
                 return null;
             };
             string corePath = Path.Combine(directory, name + ".dll");
-            string devicePath = Path.Combine(directory, name + ".Dx11.dll");
             using (var resolver = new DefaultAssemblyResolver())
             {
                 resolver.AddSearchDirectory(directory); resolver.AddSearchDirectory(game);
-                foreach (string path in new[] { corePath, devicePath })
-                    using (var module = ModuleDefinition.ReadModule(path, new ReaderParameters { AssemblyResolver = resolver }))
+                using (var module = ModuleDefinition.ReadModule(corePath, new ReaderParameters { AssemblyResolver = resolver }))
+                {
+                    Check(!module.Assembly.CustomAttributes.Any(a => a.AttributeType.Name == "IgnoresAccessChecksToAttribute" &&
+                        string.IsNullOrWhiteSpace(a.ConstructorArguments[0].Value as string)), Path.GetFileName(corePath) + " has no empty access grant");
+                    Check(module.Assembly.CustomAttributes.Any(a => a.AttributeType.FullName == "SEVulkan.DualRendererAttribute"),
+                        "DX11 references are declared with [assembly: SEVulkan.DualRenderer]");
+                    if (sources)
                     {
-                        Check(!module.Assembly.CustomAttributes.Any(a => a.AttributeType.Name == "IgnoresAccessChecksToAttribute" &&
-                            string.IsNullOrWhiteSpace(a.ConstructorArguments[0].Value as string)), Path.GetFileName(path) + " has no empty access grant");
-                        if (path == corePath)
-                        {
-                            Check(!module.AssemblyReferences.Any(a => a.Name == "VRage.Render11" || a.Name.StartsWith("SharpDX")),
-                                "shared plugin has no device references");
-                            if (sources)
-                            {
-                                module.Assembly.Name.Name = name + ".PulsarRegression";
-                                corePath = Path.Combine(scratch, "plugin.dll"); module.Write(corePath);
-                            }
-                        }
+                        module.Assembly.Name.Name = name + ".PulsarRegression";
+                        corePath = Path.Combine(scratch, "plugin.dll"); module.Write(corePath);
                     }
+                }
             }
             var core = Assembly.LoadFrom(corePath);
             string prefix = name == "SpaceEngineersFrameGen" ? "ClientPlugin.FrameGen." :
                             name == "HdrOutput" ? "ClientPlugin.Anomaly." : "ClientPlugin.";
-            var loader = core.GetType(prefix + "SatelliteAssembly", true);
             var bridge = core.GetType(prefix + "Dx11Bridge", false);
             Action closedCall;
             if (bridge != null)
@@ -63,15 +59,16 @@ internal static class SatelliteRegression
             foreach (int route in new[] { 0, 2 })
             {
                 ClientPlugin.Backend.RendererRoute.Active = route; closedCall();
-                Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == name + ".Dx11"),
-                    "route " + route + " keeps the device companion unloaded");
+                if (bridge != null)
+                    Check(bridge.GetField("entry", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null) == null,
+                        "route " + route + " never resolves the DX11 entry");
                 if (bridge != null)
                     Check(!string.IsNullOrWhiteSpace((string)bridge.GetProperty("StatusText").GetValue(null)), "closed bridge reports readable status");
             }
+            Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name.StartsWith("SharpDX") || a.GetName().Name == "VRage.Render11"),
+                "pending and Vulkan routes load neither SharpDX nor VRage.Render11");
             ClientPlugin.Backend.RendererRoute.Active = 1;
-            var device = (Assembly)loader.GetMethod("Load", BindingFlags.NonPublic | BindingFlags.Static)
-                .Invoke(null, new object[] { devicePath, core });
-            Check(device.GetReferencedAssemblies().Any(a => a.FullName == core.FullName), "companion references the live core identity");
+            var device = core;
             if (name == "SpaceEngineersFrameGen")
             {
                 var entry = device.GetType(prefix + "Dx11Entry", true);
@@ -82,7 +79,7 @@ internal static class SatelliteRegression
                 Check(true, "FrameGen discovery executes across internal access checks");
                 bridge.GetField("entry", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, entry);
                 ClientPlugin.Backend.RendererRoute.Active = 2; closedCall();
-                Check(!(bool)entry.GetField("routed", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null), "Vulkan cannot invoke an already loaded device companion");
+                Check(!(bool)entry.GetField("routed", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null), "Vulkan cannot invoke an already resolved DX11 entry");
             }
             else if (name == "HdrOutput")
             {
@@ -106,7 +103,6 @@ internal static class SatelliteRegression
                 Check(contract.GetProperty("Status").GetValue(backend) as string == "idle", "ray tracing backend constructs without an incompatible type identity");
             }
             Check(!sources || !AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == name), "source mode never loads a second disk core");
-            loader.GetMethod("Reset", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, null);
             Console.WriteLine("PASS " + name + " / " + (sources ? "sources" : "local"));
             return 0;
         }
