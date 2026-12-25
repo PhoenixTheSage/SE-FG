@@ -9,6 +9,8 @@
     <Compile Include="../ClientPlugin/FrameGen/CameraHistory.cs" />
     <Compile Include="../ClientPlugin/FrameGen/FrameInsertionState.cs" />
     <Compile Include="../ClientPlugin/FrameGen/DiscoveryRetry.cs" />
+    <Compile Include="../ClientPlugin/FrameGen/PresentPacer.cs" />
+    <Compile Include="../ClientPlugin/FrameGen/OverlayLine.cs" />
     <Compile Include="../ClientPlugin/FrameGen/FrameGenD3d.cs" />
     <Compile Include="../ClientPlugin/FrameGen/D3dStateScope.cs" />
     <Compile Include="../ClientPlugin/FrameGen/ShaderBytecode.cs" />

@@ -55,11 +55,7 @@ internal static class FrameGenVulkan
             return "";
         if (!TryRead(out var status))
             return "FG  …";
-        if (string.Equals(status.Path, "vsync", StringComparison.Ordinal))
-            return "FG  " + status.GameFps.ToString("0") + " game · VSync";
-        if (string.Equals(status.Path, "refresh-cap", StringComparison.Ordinal))
-            return "FG  " + status.GameFps.ToString("0") + " game · " + status.RefreshHz + " Hz";
-        return "FG  " + status.GameFps.ToString("0") + " game · " + status.DisplayFps.ToString("0") + " disp";
+        return OverlayLine.Format(status.Path, status.GameFps, status.DisplayFps, (int)status.RefreshHz);
     }
 
     public static string Format(Status status)

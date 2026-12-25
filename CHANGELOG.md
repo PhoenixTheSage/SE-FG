@@ -1,5 +1,15 @@
 # SE-FG changelog
 
+## 1.7.0 — unreleased
+
+- Show the interpolated frame before the real frame it leads to. It was shown after it, so motion stepped forward, back and forward again and generation was hard to see. The real frame now follows half a frame interval later.
+- DX11: the game's own Present shows the interpolant. The finished real frame is kept and shown during the next frame's work, or during the frame limiter's sleep, without blocking the render thread. A helper thread shows it while the render thread waits for the scheduler's jobs. If composing the interpolant fails, the real frame is shown as usual.
+- Vulkan: needs the SE-Vulkan build that paces both presents from its own thread; older builds keep the old order.
+- Decide "the game already fills the display" from the smoothed frame interval and at most once a second, so single frames no longer switch generation off and on. Skip the scene and HUD copies while generation is idle on DX11.
+- The overlay says when no frame is generated and why ("FG  idle · 236 game · display 240 Hz").
+- The DX11 status page reports the measured spacing of the two presents.
+- The held real frame on DX11 carries no Reflex generated-output markers: Anomaly's Reflex bridge only accepts a generated frame after the real one.
+
 ## 1.6.2 — 2026-12-12
 
 - Build the DX11 code into the plugin assembly instead of a separate `*.Dx11.dll`. Pulsar compiles one assembly per hub entry, so PluginHub installs never received the satellite; DX11 hub users now get the full DX11 path. The DX11 code is reached only by reflection after Anomaly commits DX11, so Vulkan sessions never load SharpDX or `VRage.Render11`.

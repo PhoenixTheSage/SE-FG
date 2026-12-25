@@ -375,6 +375,27 @@ internal static class FrameGenD3d
         context.CopyResource(_sceneCopy, backbuffer);
     }
 
+    /// <summary>Copies the real frame kept in HudCopy to the backbuffer. False when their sizes or formats differ.</summary>
+    internal static bool CopyRealFrame(DeviceContext context, Resource backbuffer)
+    {
+        if (context == null || _hudCopy == null || !TryGetTexture2D(backbuffer, out var dest))
+            return false;
+        var from = _hudCopy.Description;
+        var to = dest.Description;
+        if (from.Width != to.Width || from.Height != to.Height || TypelessColor(from.Format) != TypelessColor(to.Format))
+            return false;
+        context.CopyResource(_hudCopy, dest);
+        return true;
+    }
+
+    /// <summary>Undoes a failed composition. The composite passes may have left the backbuffer bound.</summary>
+    internal static void RestoreRealFrame(DeviceContext context, Resource backbuffer)
+    {
+        using var state = new D3dStateScope(context);
+        UnbindPipeline(context);
+        CopyRealFrame(context, backbuffer);
+    }
+
     private static bool TryCreateHudCopyRtv(Device device)
     {
         DisposeView(ref _hudCopyRtv);

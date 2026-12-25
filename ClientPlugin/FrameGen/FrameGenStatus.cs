@@ -79,6 +79,8 @@ public static class FrameGenStatus
             sb.AppendLine();
         }
 
+        if (FrameGenRuntime.GenerateCount > 0)
+            sb.Append("     ").AppendLine(FrameGenRuntime.PacingEvidence);
         sb.Append("     Anomaly velocity ").AppendLine(Yes(FrameGenRuntime.UsedExternalVelocity));
         if (FrameGenRuntime.LastGenerateFailed)
             sb.AppendLine("     last interpolate failed; presenting real frames only");

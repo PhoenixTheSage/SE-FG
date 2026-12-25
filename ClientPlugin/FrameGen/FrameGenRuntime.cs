@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using ClientPlugin.Patches;
 using SharpDX.Direct3D11;
@@ -46,8 +47,8 @@ public static class FrameGenRuntime
     private static int _gamePresents;
     private static int _displayPresents;
     private static long _fpsWindowStart;
-    private static long _lastGamePresentTicks;
-    private static bool _refreshCapped;
+    private static readonly PresentPacer Pacer = new(Stopwatch.Frequency);
+    private static int _heldThread;
     private static int _cachedRefreshHz;
     private static long _refreshProbeTicks;
 
@@ -75,7 +76,15 @@ public static class FrameGenRuntime
     /// off this and stack UiBkOpacity — Keen PostPP is never skipped now.
     /// </summary>
     public static bool ShouldInsertFrame =>
-        IsLive && !Insertion.Blocked && GameSyncInterval() == 0 && !_refreshCapped;
+        IsLive && !Insertion.Blocked && GameSyncInterval() == 0 && !Pacer.Capped;
+
+    /// <summary>Measured spacing of the two flips; even spacing means both values are half the frame interval.</summary>
+    public static string PacingEvidence => string.Format(CultureInfo.InvariantCulture,
+        "generated to real {0:0.00} ms, real to generated {1:0.00} ms, frame {2:0.00} ms, real frames dropped {3}",
+        Pacer.ToRealMs, Pacer.ToGeneratedMs, Pacer.IntervalMs, Pacer.Dropped);
+
+    internal static bool OwnsHeldFrame => Pacer.Held && _heldThread == Environment.CurrentManagedThreadId;
+    internal static long HeldDueIn => Pacer.DueTicks - FpsClock.ElapsedTicks;
 
     public static void NotifyPluginsReady()
     {
@@ -94,7 +103,7 @@ public static class FrameGenRuntime
         _haveInterp = false;
         _haveScene = false;
         _sceneClean = false;
-        _refreshCapped = false;
+        Pacer.Reset();
         _mvScaleX = _mvScaleY = 1f;
         _hadExternalVelocity = false;
         CameraHistory.Reset();
@@ -105,6 +114,7 @@ public static class FrameGenRuntime
 
     public static void Shutdown()
     {
+        HeldPresentWorker.Release();
         FrameGenHost.Shutdown();
         PostPpHudPass.Reset();
         CameraHistory.Reset();
@@ -122,8 +132,7 @@ public static class FrameGenRuntime
         DisplayRefreshHz = 0;
         _gamePresents = _displayPresents = 0;
         _fpsWindowStart = 0;
-        _lastGamePresentTicks = 0;
-        _refreshCapped = false;
+        Pacer.Reset();
         _cachedRefreshHz = 0;
         _refreshProbeTicks = 0;
         _mvScaleX = _mvScaleY = 1f;
@@ -137,18 +146,13 @@ public static class FrameGenRuntime
             return null;
 
         RefreshFpsWindow();
-        if (string.Equals(LastPath, "vsync", StringComparison.Ordinal))
-            return "FG  " + GameFps.ToString("0") + " game · VSync";
-        if (string.Equals(LastPath, "refresh-cap", StringComparison.Ordinal))
-            return "FG  " + GameFps.ToString("0") + " game · " + DisplayRefreshHz + " Hz";
-        return "FG  " + GameFps.ToString("0") + " game · " + DisplayFps.ToString("0") + " disp";
+        return OverlayLine.Format(LastPath, GameFps, DisplayFps, DisplayRefreshHz);
     }
 
     public static void NoteGamePresent()
     {
         if (Config.Current == null || !Config.Current.Enabled)
             return;
-        _lastGamePresentTicks = FpsClock.ElapsedTicks;
         _gamePresents++;
         _displayPresents++;
         RefreshFpsWindow();
@@ -263,7 +267,7 @@ public static class FrameGenRuntime
     /// </summary>
     public static void CapturePrePostPp(IRtvBindable target)
     {
-        if (!WantsFrameGen || MyRender11.MultisamplingEnabled)
+        if (!ShouldInsertFrame)
             return;
         var color = target?.Resource;
         if (color == null)
@@ -311,7 +315,7 @@ public static class FrameGenRuntime
     /// </summary>
     public static void CaptureAfterCopyToRt()
     {
-        if (!WantsFrameGen || MyRender11.MultisamplingEnabled)
+        if (!ShouldInsertFrame)
             return;
         var rc = MyRender11.RC;
         var device = MyRender11.DeviceInstance;
@@ -329,12 +333,30 @@ public static class FrameGenRuntime
     public static void OnPresent()
     {
         _advancedHistoryThisFrame = false;
+        if (Pacer.Held)
+        {
+            // A frame without a 3D scene has already drawn over the backbuffer: show that newer image instead. After a
+            // scene, the tone mapping hook must have shown the held frame; without it only interpolants would appear.
+            if (_haveScene)
+            {
+                LastGenerateFailed = true;
+                Insertion.Failed();
+                FrameGenHost.LastError = "The real frame was not shown: the render hooks did not run.";
+            }
+            Pacer.Drop();
+        }
         try
         {
+            if (Config.Current != null && Config.Current.Enabled)
+                Pacer.NoteFrame(FpsClock.ElapsedTicks);
             OnPresentCore();
+            if (_haveInterp)
+                ComposeGenerated();
         }
         finally
         {
+            // Used up: a following frame without a 3D scene must not interpolate this one again.
+            _haveScene = false;
             if (!_advancedHistoryThisFrame)
                 Insertion.RequireReset();
         }
@@ -355,7 +377,7 @@ public static class FrameGenRuntime
             FrameGenHost.LastError = "Turn VSync off. Extra Present with VSync on waits a refresh and halves FPS.";
             return;
         }
-        var wasCapped = _refreshCapped;
+        var wasCapped = Pacer.Capped;
         if (ShouldSkipExtraForRefresh())
         {
             LastPath = "refresh-cap";
@@ -464,59 +486,102 @@ public static class FrameGenRuntime
         }
     }
 
+    /// <summary>
+    /// Puts the interpolant into the backbuffer, so the game's own Present shows it. It lies between the previous and
+    /// this real frame and therefore must be seen first; the real frame stays in HudCopy until PresentHeld.
+    /// </summary>
+    private static void ComposeGenerated()
+    {
+        var rc = MyRender11.RC;
+        var device = MyRender11.DeviceInstance;
+        var dest = MyRender11.Backbuffer?.Resource;
+        if (rc?.DeviceContext == null || device == null || dest == null)
+        {
+            _haveInterp = false;
+            return;
+        }
+        var context = rc.DeviceContext;
+        string failure = null;
+        try
+        {
+            if (!FrameGenD3d.BlitGeneratedFrame(device, context, dest))
+                failure = "blit-fail";
+            else
+            {
+                PostPpHudPass.TryDrawOnOutput();
+                if (!FrameGenD3d.RestoreSpritesAfterHud(device, context, dest, _havePostPpCopy))
+                    failure = "sprite-restore-fail";
+            }
+        }
+        catch (Exception e)
+        {
+            failure = "compose-fail";
+            FrameGenHost.LastError = "compose: " + e.GetType().Name + ": " + e.Message;
+            DebugLog.Write(FrameGenHost.LastError);
+        }
+        if (failure == null)
+            return;
+        _haveInterp = false;
+        LastGenerateFailed = true;
+        Insertion.Failed();
+        LastPath = failure;
+        FrameGenD3d.RestoreRealFrame(context, dest);
+    }
+
     public static void OnPresented()
     {
         if (!_haveInterp)
             return;
         _haveInterp = false;
-        if (GameSyncInterval() != 0)
-        {
-            LastPath = "interpolated-vsync-skip";
-            return;
-        }
+        _heldThread = Environment.CurrentManagedThreadId;
+        Pacer.GeneratedPresented(FpsClock.ElapsedTicks);
+    }
 
-        var rc = MyRender11.RC;
-        var device = MyRender11.DeviceInstance;
-        var dest = MyRender11.Backbuffer?.Resource;
-        if (rc?.DeviceContext == null || device == null || dest == null)
+    /// <summary>
+    /// Shows the real frame once half a frame interval has passed since the interpolant, or now when
+    /// <paramref name="deadline"/> says the next frame is about to write to the backbuffer.
+    /// </summary>
+    internal static void PresentHeld(bool deadline)
+    {
+        if (!OwnsHeldFrame || !deadline && !Pacer.Due(FpsClock.ElapsedTicks))
             return;
+        PresentHeldCore();
+    }
 
-        var context = rc.DeviceContext;
+    /// <summary>HeldPresentWorker only, while the render thread waits for the scheduler's jobs.</summary>
+    internal static void PresentHeldFromWorker()
+    {
+        if (Pacer.Held)
+            PresentHeldCore();
+    }
+
+    private static void PresentHeldCore()
+    {
         try
         {
-            using var reflexOutput = ReflexHook.BeginReflexGeneratedOutput();
-            if (!FrameGenD3d.BlitGeneratedFrame(device, context, dest))
+            var context = MyRender11.RC?.DeviceContext;
+            var swap = MyRender11.m_swapchain;
+            var dest = MyRender11.Backbuffer?.Resource;
+            if (context == null || swap == null || !FrameGenD3d.CopyRealFrame(context, dest))
             {
-                LastGenerateFailed = true;
-                Insertion.Failed();
-                LastPath = "blit-fail";
+                // The swapchain was resized or released since the interpolant was shown.
+                Pacer.Drop();
+                Insertion.RequireReset();
                 return;
             }
-            PostPpHudPass.TryDrawOnOutput();
-            if (!FrameGenD3d.RestoreSpritesAfterHud(device, context, dest, _havePostPpCopy))
-            {
-                LastGenerateFailed = true;
-                Insertion.Failed();
-                LastPath = "sprite-restore-fail";
-                return;
-            }
-            if (!ExtraPresent())
-            {
-                LastGenerateFailed = true;
-                Insertion.Failed();
-                LastPath = "no-swapchain";
-                return;
-            }
+            swap.Present(0, PresentFlags.None);
+            Pacer.RealPresented(FpsClock.ElapsedTicks);
+            NoteExtraPresent();
             Insertion.Presented();
             LastGenerateFailed = false;
-            LastPath = "interpolated-after-present";
         }
         catch (Exception e)
         {
+            Pacer.Drop();
             LastGenerateFailed = true;
             Insertion.Failed();
-            FrameGenHost.LastError = "extra Present: " + e.GetType().Name + ": " + e.Message;
-            DebugLog.Write("Present postfix: " + FrameGenHost.LastError);
+            FrameGenHost.LastError = "held Present: " + e.GetType().Name + ": " + e.Message;
+            DebugLog.Write(FrameGenHost.LastError);
         }
     }
 
@@ -550,16 +615,6 @@ public static class FrameGenRuntime
             device, context, depth, (uint)Width, (uint)Height, InvViewProj, ViewProj, PrevViewProj);
     }
 
-    private static bool ExtraPresent()
-    {
-        var swap = MyRender11.m_swapchain;
-        if (swap == null)
-            return false;
-        ReflexHook.PresentWithReflex(() => swap.Present(0, PresentFlags.None));
-        NoteExtraPresent();
-        return true;
-    }
-
     /// <summary>
     /// Extra Present is a second flip in the same game frame. On a fixed-Hz
     /// panel, when the game already fills the refresh, that interpolant is
@@ -569,19 +624,7 @@ public static class FrameGenRuntime
     {
         var hz = ProbeDisplayRefreshHz();
         DisplayRefreshHz = hz;
-        if (hz < 30 || _lastGamePresentTicks == 0)
-            return false;
-
-        var dt = FpsClock.ElapsedTicks - _lastGamePresentTicks;
-        if (dt <= 0)
-            return _refreshCapped;
-
-        var period = Stopwatch.Frequency / hz;
-        if (_refreshCapped)
-            _refreshCapped = dt < period * 125L / 100L;
-        else
-            _refreshCapped = dt < period * 112L / 100L;
-        return _refreshCapped;
+        return Pacer.UpdateCap(FpsClock.ElapsedTicks, hz);
     }
 
     private static int ProbeDisplayRefreshHz()

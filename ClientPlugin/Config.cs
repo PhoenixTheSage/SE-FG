@@ -24,7 +24,7 @@ public class Config : INotifyPropertyChanged
     [Separator("Frame Generation")]
 
     [Checkbox(label: "Enabled",
-        description: "Insert an interpolated frame after each real Present. Turn VSync off; with VSync on the extra Present waits a refresh and is skipped.")]
+        description: "Show an interpolated frame between every two real frames. Turn VSync off; frame generation stays idle with VSync on, and while the game alone fills the display's refresh rate.")]
     public bool Enabled
     {
         get => enabled;
