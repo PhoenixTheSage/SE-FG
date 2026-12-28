@@ -1,6 +1,6 @@
 # SE-FG changelog
 
-## 1.7.0 — unreleased
+## 1.7.0 — 2026-12-28
 
 - Show the interpolated frame before the real frame it leads to. It was shown after it, so motion stepped forward, back and forward again and generation was hard to see. The real frame now follows half a frame interval later.
 - DX11: the game's own Present shows the interpolant. The finished real frame is kept and shown during the next frame's work, or during the frame limiter's sleep, without blocking the render thread. A helper thread shows it while the render thread waits for the scheduler's jobs. If composing the interpolant fails, the real frame is shown as usual.
